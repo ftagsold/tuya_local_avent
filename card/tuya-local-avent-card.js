@@ -49,7 +49,7 @@
  */
 
 const CARD = "tuya-local-avent-card";
-const VERSION = "1.16.0";
+const VERSION = "1.17.0";
 
 const ALL_CONTROLS = ["listen", "night_light", "lullaby", "talk", "fullscreen", "background"];
 // Controls that open a panel (toggle + slider); the rest act on tap.
@@ -88,7 +88,7 @@ const timerSecs = (opt) => {
   return m ? Number(m[1]) * 60 : null;
 };
 // Editor corner pickers: config key -> overlay position.
-const CORNERS = { overlay_bottom_left: "bottom-left", overlay_bottom_right: "bottom-right" };
+const CORNERS = { overlay_bottom_right: "bottom-right" };
 // A slider value sent to an entity wins over its state for this long, or
 // until the state matches.
 const PENDING_MS = 5000;
@@ -153,7 +153,7 @@ const STYLE = `
   .video video, .video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .overlay { position: absolute; z-index: 2; pointer-events: none; color: #fff; font-size: 14px;
     line-height: 1.3; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: nowrap; }
-  .countdown { top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+  .countdown { bottom: 8px; left: 8px; display: flex; align-items: center;
     gap: 4px; font-variant-numeric: tabular-nums; }
   .countdown ha-icon { --mdc-icon-size: 16px; }
   .status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -274,9 +274,10 @@ class TuyaLocalAventCard extends HTMLElement {
   setConfig(config) {
     if (!config || !config.camera) throw new Error("camera is required (the ONVIF camera entity)");
     if (config.overlays !== undefined && !Array.isArray(config.overlays)) throw new Error("overlays must be a list");
-    // Top right is the burnt-in temperature: overlays placed there are dropped.
+    // Top right is the burnt-in temperature, bottom left is the lullaby timer
+    // countdown: overlays placed there are dropped.
     const overlays = [
-      ...(config.overlays ?? []).filter((o) => o?.position !== "top-right"),
+      ...(config.overlays ?? []).filter((o) => o?.position !== "top-right" && o?.position !== "bottom-left"),
       ...Object.entries(CORNERS)
         .filter(([k]) => config[k])
         .map(([k, position]) => ({ entity: config[k], position })),
@@ -1389,7 +1390,6 @@ const EDITOR_LABELS = {
   default_timer: "Lullaby timer (empty = the monitor's current one)",
   default_volume: "Lullaby volume, 30-100 % (empty = the monitor's current one)",
   lullaby_timer: "Lullaby timer",
-  overlay_bottom_left: "Bottom left",
   overlay_bottom_right: "Bottom right",
   lullaby: "Lullaby",
   lullaby_track: "Lullaby track",
