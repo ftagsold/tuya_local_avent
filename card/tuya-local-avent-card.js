@@ -49,7 +49,7 @@
  */
 
 const CARD = "tuya-local-avent-card";
-const VERSION = "1.15.0";
+const VERSION = "1.16.0";
 
 const ALL_CONTROLS = ["listen", "night_light", "lullaby", "talk", "fullscreen", "background"];
 // Controls that open a panel (toggle + slider); the rest act on tap.
@@ -82,6 +82,11 @@ const TRACKS = [
 ];
 // The bridge's lullaby timer options.
 const TIMERS = ["5 min", "10 min", "20 min", "30 min", "60 min", "90 min", "Forever"];
+// Seconds for a timer option; null for "Forever", unknown, or unset.
+const timerSecs = (opt) => {
+  const m = /^(\d+)\s*min$/.exec(opt || "");
+  return m ? Number(m[1]) * 60 : null;
+};
 // Editor corner pickers: config key -> overlay position.
 const CORNERS = { overlay_bottom_left: "bottom-left", overlay_bottom_right: "bottom-right" };
 // A slider value sent to an entity wins over its state for this long, or
@@ -148,6 +153,9 @@ const STYLE = `
   .video video, .video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .overlay { position: absolute; z-index: 2; pointer-events: none; color: #fff; font-size: 14px;
     line-height: 1.3; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: nowrap; }
+  .countdown { top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+    gap: 4px; font-variant-numeric: tabular-nums; }
+  .countdown ha-icon { --mdc-icon-size: 16px; }
   .status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     color: #ccc; font-size: 14px; z-index: 1; text-align: center; padding: 16px; }
   .status[hidden] { display: none; }
@@ -338,6 +346,8 @@ class TuyaLocalAventCard extends HTMLElement {
     window.removeEventListener("online", this._onOnline);
     this._conn?.removeEventListener("ready", this._onReady);
     clearTimeout(this._hideTimer);
+    clearInterval(this._cdTimer);
+    this._cdTimer = null;
     this._stopTalk();
     this._stopVideo();
     this._releaseMedia();
@@ -575,6 +585,7 @@ class TuyaLocalAventCard extends HTMLElement {
         <div class="status" id="status" ${this._live || this._statusText === "" ? "hidden" : ""}>${esc(this._statusText ?? "Connecting…")}</div>
         <div class="hint" id="hint" hidden><ha-icon icon="mdi:volume-off"></ha-icon>Tap for sound</div>
         <div id="overlays"></div>
+        <div class="overlay countdown" id="countdown" hidden><ha-icon icon="mdi:timer-sand"></ha-icon><span></span></div>
         <div class="group" id="group" ${c.controls.length ? "" : "hidden"}>
           <div class="main" id="main" style="display:flex;gap:6px">${buttons}</div>
           ${panels}
@@ -583,7 +594,7 @@ class TuyaLocalAventCard extends HTMLElement {
     const $ = (id) => this.shadowRoot.getElementById(id);
     this._els = {
       wrap: $("video"), video: $("v"), audio: $("a"), status: $("status"), hint: $("hint"),
-      overlays: $("overlays"), group: $("group"), main: $("main"),
+      overlays: $("overlays"), countdown: $("countdown"), group: $("group"), main: $("main"),
     };
     this._overlayHtml = null;
     this._pseudoFs = false;
@@ -926,6 +937,43 @@ class TuyaLocalAventCard extends HTMLElement {
       if (note) note.textContent = m.note || "";
     }
     this._renderOverlays();
+    this._syncCountdown();
+  }
+
+  // The monitor pushes no remaining time, so count down locally: start at the
+  // chosen timer length when the lullaby starts playing. A reload loses the
+  // elapsed time and restarts from the full length; the monitor stops the
+  // lullaby at its own timer's end, which clears the display.
+  _syncCountdown() {
+    const on = this._model("lullaby").on;
+    const opt = this._state(this._entity("lullaby_timer"))?.state;
+    const secs = timerSecs(opt);
+    if (on && secs) {
+      if (!this._cd || this._cdOpt !== opt || !this._wasLullaby) {
+        this._cd = Date.now() + secs * 1000;
+        this._cdOpt = opt;
+      }
+      if (!this._cdTimer) this._cdTimer = setInterval(() => this._renderCountdown(), 1000);
+    } else {
+      this._cd = null;
+      this._cdOpt = null;
+      clearInterval(this._cdTimer);
+      this._cdTimer = null;
+    }
+    this._wasLullaby = on;
+    this._renderCountdown();
+  }
+
+  _renderCountdown() {
+    const el = this._els?.countdown;
+    if (!el) return;
+    if (!this._cd) {
+      el.hidden = true;
+      return;
+    }
+    const left = Math.max(0, Math.round((this._cd - Date.now()) / 1000));
+    el.querySelector("span").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    el.hidden = false;
   }
 
   // A lullaby picker (track, timer): the entity's options, showing its state
