@@ -49,7 +49,7 @@
  */
 
 const CARD = "tuya-local-avent-card";
-const VERSION = "1.17.0";
+const VERSION = "1.18.0";
 
 const ALL_CONTROLS = ["listen", "night_light", "lullaby", "talk", "fullscreen", "background"];
 // Controls that open a panel (toggle + slider); the rest act on tap.
@@ -502,6 +502,7 @@ class TuyaLocalAventCard extends HTMLElement {
       case "lullaby": {
         if (m.on) {
           this._call("select", "select_option", { entity_id: this._entity("lullaby"), option: "stop" });
+          this._clearCountdown(); // hide at once, before the monitor confirms the stop
           break;
         }
         // Timer and volume before play: the monitor starts its countdown with the track.
@@ -942,32 +943,39 @@ class TuyaLocalAventCard extends HTMLElement {
   }
 
   // The monitor pushes no remaining time, so count down locally: start at the
-  // chosen timer length when the lullaby starts playing. A reload loses the
-  // elapsed time and restarts from the full length; the monitor stops the
-  // lullaby at its own timer's end, which clears the display.
+  // chosen timer length when the lullaby starts playing (a rising edge). The
+  // overlay shows only while the lullaby plays: a stop (manual or the monitor's
+  // own timer end) turns lullaby_playing off and clears it; a local reach of
+  // zero clears it too. A reload restarts from the full length.
   _syncCountdown() {
     const on = this._model("lullaby").on;
     const opt = this._state(this._entity("lullaby_timer"))?.state;
     const secs = timerSecs(opt);
-    if (on && secs) {
-      if (!this._cd || this._cdOpt !== opt || !this._wasLullaby) {
-        this._cd = Date.now() + secs * 1000;
-        this._cdOpt = opt;
-      }
-      if (!this._cdTimer) this._cdTimer = setInterval(() => this._renderCountdown(), 1000);
-    } else {
-      this._cd = null;
-      this._cdOpt = null;
-      clearInterval(this._cdTimer);
-      this._cdTimer = null;
-    }
+    const rising = on && !this._wasLullaby;
     this._wasLullaby = on;
+    if (on && secs && (rising || (this._cd && this._cdOpt !== opt))) {
+      this._cd = Date.now() + secs * 1000;
+      this._cdOpt = opt;
+    } else if (!on) {
+      this._clearCountdown();
+    }
+    if (this._cd && !this._cdTimer) this._cdTimer = setInterval(() => this._renderCountdown(), 1000);
     this._renderCountdown();
+  }
+
+  _clearCountdown() {
+    this._cd = null;
+    this._cdOpt = null;
+    clearInterval(this._cdTimer);
+    this._cdTimer = null;
+    if (this._els?.countdown) this._els.countdown.hidden = true;
   }
 
   _renderCountdown() {
     const el = this._els?.countdown;
     if (!el) return;
+    // Local timer ran out: clear it (the monitor stops the lullaby at the same time).
+    if (this._cd && Date.now() >= this._cd) return this._clearCountdown();
     if (!this._cd) {
       el.hidden = true;
       return;
