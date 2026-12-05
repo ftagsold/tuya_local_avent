@@ -49,7 +49,7 @@
  */
 
 const CARD = "tuya-local-avent-card";
-const VERSION = "1.19.0";
+const VERSION = "1.20.0";
 
 const ALL_CONTROLS = ["listen", "night_light", "lullaby", "talk", "fullscreen", "background"];
 // Controls that open a panel (toggle + slider); the rest act on tap.
@@ -155,6 +155,7 @@ const STYLE = `
     line-height: 1.3; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: nowrap; }
   .countdown { bottom: 8px; left: 8px; display: flex; align-items: center;
     gap: 4px; font-variant-numeric: tabular-nums; }
+  .countdown[hidden] { display: none; }
   .countdown ha-icon { --mdc-icon-size: 16px; }
   .status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     color: #ccc; font-size: 14px; z-index: 1; text-align: center; padding: 16px; }
