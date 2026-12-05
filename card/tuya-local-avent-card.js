@@ -49,7 +49,7 @@
  */
 
 const CARD = "tuya-local-avent-card";
-const VERSION = "1.14.0";
+const VERSION = "1.15.0";
 
 const ALL_CONTROLS = ["listen", "night_light", "lullaby", "talk", "fullscreen", "background"];
 // Controls that open a panel (toggle + slider); the rest act on tap.
@@ -378,10 +378,21 @@ class TuyaLocalAventCard extends HTMLElement {
     if (key in this._auto) return this._auto[key];
     const dev = reg[this._config.camera]?.device_id;
     const { domain, suffix } = AUTO[key];
-    return (this._auto[key] = dev
-      ? Object.values(reg).find((e) => e.device_id === dev && e.entity_id.startsWith(`${domain}.`) && e.entity_id.endsWith(suffix))
-          ?.entity_id
-      : undefined);
+    if (!dev) return (this._auto[key] = undefined);
+    // HA may split one device into linked devices (ONVIF <-> MQTT via_device);
+    // search the camera's device and every device linked to it, both directions.
+    const devs = this._relatedDevices(dev);
+    return (this._auto[key] = Object.values(reg).find(
+      (e) => devs.has(e.device_id) && e.entity_id.startsWith(`${domain}.`) && e.entity_id.endsWith(suffix),
+    )?.entity_id);
+  }
+
+  _relatedDevices(dev) {
+    const devices = this._hass.devices || {};
+    const set = new Set([dev]);
+    for (let id = devices[dev]?.via_device_id; id && !set.has(id); id = devices[id]?.via_device_id) set.add(id);
+    for (const [id, d] of Object.entries(devices)) if (d.via_device_id && set.has(d.via_device_id)) set.add(id);
+    return set;
   }
 
   _state(id) {
