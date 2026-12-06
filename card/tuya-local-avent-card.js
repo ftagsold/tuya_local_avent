@@ -49,7 +49,7 @@
  */
 
 const CARD = "tuya-local-avent-card";
-const VERSION = "1.20.0";
+const VERSION = "1.21.0";
 
 const ALL_CONTROLS = ["listen", "night_light", "lullaby", "talk", "fullscreen", "background"];
 // Controls that open a panel (toggle + slider); the rest act on tap.
@@ -388,15 +388,27 @@ class TuyaLocalAventCard extends HTMLElement {
       this._auto = {};
     }
     if (key in this._auto) return this._auto[key];
-    const dev = reg[this._config.camera]?.device_id;
     const { domain, suffix } = AUTO[key];
-    if (!dev) return (this._auto[key] = undefined);
+    const matches = Object.values(reg).filter(
+      (e) => e.entity_id.startsWith(`${domain}.`) && e.entity_id.endsWith(suffix),
+    );
     // HA may split one device into linked devices (ONVIF <-> MQTT via_device);
     // search the camera's device and every device linked to it, both directions.
-    const devs = this._relatedDevices(dev);
-    return (this._auto[key] = Object.values(reg).find(
-      (e) => devs.has(e.device_id) && e.entity_id.startsWith(`${domain}.`) && e.entity_id.endsWith(suffix),
-    )?.entity_id);
+    const dev = reg[this._config.camera]?.device_id;
+    const devs = dev ? this._relatedDevices(dev) : null;
+    const onDev = devs && matches.filter((e) => devs.has(e.device_id));
+    // Deleting + recreating an MQTT entity can detach it from the camera's
+    // device set. Fall back to any match sharing the camera's slug prefix
+    // (e.g. "karla" in camera.karla / light.karla_night_light).
+    const base = (this._config.camera?.split(".")[1] || "").split("_")[0];
+    const bySlug = base
+      ? matches.filter((e) => {
+          const obj = e.entity_id.split(".")[1];
+          return obj === base || obj.startsWith(`${base}_`);
+        })
+      : [];
+    const pick = (onDev && onDev.length ? onDev : bySlug.length ? bySlug : matches);
+    return (this._auto[key] = pick[0]?.entity_id);
   }
 
   _relatedDevices(dev) {
